@@ -38,6 +38,8 @@ for epoch in range(start_epoch, epochs):
 - **Gradient order.** `zero_grad()`, forward, `backward()`, `step()`. Gradients add up until they
   are cleared, and clearing them between `backward()` and `step()` makes the step ignore the
   batch you just computed.
+- **Graph lifetime.** Use `loss.backward()` for a fresh loss each batch. Keep the graph only
+  if you need it for another pass. Accumulating gradients across batches does not require it.
 - **Loss inputs.** `CrossEntropyLoss` takes raw logits of shape (N, C) and int64 class indices.
   `BCEWithLogitsLoss` takes raw logits and float targets. Do not end the model with `softmax` or
   `sigmoid` for these losses. Apply them at inference only.
@@ -94,6 +96,6 @@ Divide the loss by the number of accumulation steps, call `backward()` every mic
 If `trainlint` is installed, run `trainlint check <file>` after editing. Relevant rules: TL003
 (eval mode left on), TL004 (no_grad without eval), TL005 (no seed), TL006 (mixed precision),
 TL008 (activation before a logits loss), TL009 (gradient clearing), TL010 (loss kept as a tensor),
-TL014 (training loader that never shuffles).
+TL014 (training loader that never shuffles), TL015 (retained graph for a single pass).
 Fix each finding, or add `# trainlint: ignore[TL00x]` with a comment saying why it does not apply.
 If it is not installed, apply the points above by hand.

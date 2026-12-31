@@ -368,3 +368,113 @@ def test_training_loader_over_a_stream_is_clean(lint, dataset):
 
 def test_loader_not_bound_to_a_name_is_clean(lint):
     assert not lint("for x, y in DataLoader(train_ds, batch_size=32):\n    pass\n", "TL014")
+
+
+# TL015 -----------------------------------------------------------------------
+
+
+def test_retained_graph_reported_once_in_nested_training_loop(lint):
+    findings = lint(
+        """
+        for epoch in range(epochs):
+            for batch in loader:
+                loss = criterion(model(batch))
+                loss.backward(retain_graph=True)
+                optimizer.step()
+        """,
+        "TL015",
+    )
+    assert [f.line for f in findings] == [5]
+
+
+def test_retained_graph_on_inline_loss(lint):
+    assert lint("while training:\n    criterion(x, y).backward(retain_graph=True)", "TL015")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "",
+        "retain_graph=False",
+        "retain_graph=need_another_pass",
+        "retain_graph=True, create_graph=True",
+        "retain_graph=True, create_graph=higher_order",
+        "retain_graph=True, **options",
+    ],
+)
+def test_no_definite_single_pass_retention(lint, args):
+    assert not lint(f"for x in loader:\n    loss = model(x)\n    loss.backward({args})", "TL015")
+
+
+@pytest.mark.parametrize(
+    "second_pass",
+    ["g_loss.backward()", "torch.autograd.backward(g_loss)", "torch.autograd.grad(g_loss, x)"],
+)
+def test_shared_graph_in_gan_loop_is_clean(lint, second_pass):
+    assert not lint(
+        f"""
+        for x in loader:
+            d_loss, g_loss = losses(x)
+            d_loss.backward(retain_graph=True)
+            {second_pass}
+        """,
+        "TL015",
+    )
+
+
+def test_reusing_a_graph_computed_before_the_loop_is_clean(lint):
+    assert not lint(
+        """
+        loss = model(x)
+        for _ in range(2):
+            loss.backward(retain_graph=True)
+        """,
+        "TL015",
+    )
+
+
+def test_retention_outside_a_loop_body_is_clean(lint):
+    assert not lint(
+        """
+        for x in loader:
+            def closure():
+                loss = model(x)
+                loss.backward(retain_graph=True)
+        else:
+            loss = model(x)
+            loss.backward(retain_graph=True)
+        """,
+        "TL015",
+    )
+
+
+def test_retained_graph_in_async_loop(lint):
+    assert lint(
+        """
+        async def train():
+            async for batch in stream:
+                loss = model(batch)
+                loss.backward(retain_graph=True, create_graph=False)
+        """,
+        "TL015",
+    )
+
+
+def test_inner_loop_may_reuse_the_loss_of_the_outer_loop(lint):
+    assert not lint(
+        """
+        for batch in loader:
+            loss = model(batch)
+            for _ in range(steps):
+                loss.backward(retain_graph=True)
+        """,
+        "TL015",
+    )
+
+
+@pytest.mark.parametrize(
+    "setup",
+    ["if first: loss = model(x)", "loss = model(x)\n    loss = shared_loss"],
+)
+def test_loss_not_always_fresh_is_clean(lint, setup):
+    assert not lint(f"for x in loader:\n    {setup}\n    loss.backward(retain_graph=True)", "TL015")
