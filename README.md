@@ -61,7 +61,7 @@ the first place.
 
 ## What it does
 
-- Fourteen rules, TL001 to TL014, listed below and explained with examples in
+- Fifteen rules, TL001 to TL015, listed below and explained with examples in
   [docs/rules.md](https://github.com/Satvik-jain/trainlint/blob/main/docs/rules.md).
 - Each finding shows the line, a pointer into the code, and a one-line fix.
 - Pure standard library. It parses the code and never runs it.
@@ -85,6 +85,7 @@ the first place.
 | TL012 | Validation or test `DataLoader` with `drop_last=True` |
 | TL013 | Data rescaled with its own mean, std, min or max before a split |
 | TL014 | Training `DataLoader` with no `shuffle`, `sampler` or `batch_sampler` |
+| TL015 | `retain_graph=True` for a single backward pass on a fresh loss in a loop |
 
 | Skill | Covers |
 | --- | --- |
@@ -102,7 +103,7 @@ inference and no cross-file analysis, so:
 - A bug whose cause sits in another file is not seen.
 - A heuristic can be wrong. When it is, add an ignore comment and open an issue.
 
-`python -m bench` runs the checker over a corpus of 20 buggy scripts, one or two per rule, each
+`python -m bench` runs the checker over a corpus of 21 buggy scripts, each
 with a fixed twin:
 
 ```
@@ -121,7 +122,8 @@ TL011             2       2                             0
 TL012             1       1                             0
 TL013             1       1                             0
 TL014             1       1                             0
-total            20      20                             0
+TL015             1       1                             0
+total            21      21                             0
 ```
 
 I wrote that corpus together with the rules, so it guards against regressions and says nothing
@@ -161,7 +163,6 @@ treat it as a spot check. It tells you nothing about what the rules miss.
 - Jupyter notebook support
 - SARIF output for GitHub code scanning
 - Settings in `pyproject.toml`
-- More rules: `retain_graph` in a loop
 - A benchmark that measures how often an agent writes these bugs with and without the skills
   (needs an API key, so it will be optional)
 

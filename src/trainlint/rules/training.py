@@ -1,4 +1,4 @@
-"""TL003, TL004, TL005, TL008, TL009, TL010 and TL014: mistakes inside the training loop."""
+"""TL003, TL004, TL005, TL008, TL009, TL010, TL014 and TL015: training loop mistakes."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from trainlint.astutil import (
     receiver,
     root_name,
     scopes,
+    target_names,
     walk_scope,
 )
 from trainlint.rules.base import Hit, Rule
@@ -320,6 +321,42 @@ def _training_loader_never_shuffles(tree: ast.Module) -> Iterator[Hit]:
                 )
 
 
+def _backward_on_fresh_loss(call: ast.Call, body: list[ast.stmt]) -> bool:
+    """A direct backward statement on a call result computed in this iteration."""
+    name = receiver(call)
+    fresh = False
+    for stmt in body:
+        if _call_statement(stmt) is call:
+            return fresh or isinstance(call.func.value, ast.Call)
+        if isinstance(stmt, ast.Assign) and any(name in target_names(t) for t in stmt.targets):
+            fresh = isinstance(stmt.value, ast.Call)
+    return False
+
+
+def _retained_graph_in_loop(tree: ast.Module) -> Iterator[Hit]:
+    for loop in (n for n in ast.walk(tree) if isinstance(n, _LOOPS)):
+        # Exclude the loop header, its else suite and any nested functions.
+        nodes = list(walk_scope(ast.Module(body=loop.body, type_ignores=[])))
+        passes = [c for c in calls_in(nodes) if call_tail(c) in {"backward", "grad"}]
+        if len(passes) != 1:
+            continue
+        call = passes[0]
+        if not _is_method_call(call, "backward") or not is_const(kwarg(call, "retain_graph"), True):
+            continue
+        if call.args or any(k.arg not in {"retain_graph", "create_graph"} for k in call.keywords):
+            continue
+        create = kwarg(call, "create_graph")
+        if create is not None and not is_const(create, False):
+            continue
+        if not _backward_on_fresh_loss(call, loop.body):
+            continue
+        yield Hit(
+            call,
+            "retain_graph=True keeps saved tensors after the only backward pass in this loop",
+            "Drop retain_graph=True unless another pass needs the same graph.",
+        )
+
+
 RULES = (
     Rule(
         "TL003",
@@ -347,5 +384,10 @@ RULES = (
         "TL014",
         "Training DataLoader that never shuffles",
         _training_loader_never_shuffles,
+    ),
+    Rule(
+        "TL015",
+        "Graph retained for a single backward pass in a loop",
+        _retained_graph_in_loop,
     ),
 )

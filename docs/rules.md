@@ -283,3 +283,25 @@ train_loader = DataLoader(train_ds, batch_size=32)
 ```python
 train_loader = DataLoader(train_ds, batch_size=32, shuffle=True)
 ```
+
+## TL015: graph retained for a single backward pass in a loop
+
+`retain_graph=True` keeps saved tensors available for another pass. If the loop computes a fresh
+loss and backpropagates once per batch, this can increase peak memory. Gradients still accumulate
+across batches without it.
+
+The rule looks for a single direct `backward` statement on a call result computed in the loop.
+It skips loops with another `backward` or `grad` call, such as a GAN with two passes over shared
+tensors. It also skips higher-order gradients, extra arguments and losses computed before the loop.
+
+```python
+for x, y in loader:
+    loss = criterion(model(x), y)
+    loss.backward(retain_graph=True)
+```
+
+```python
+for x, y in loader:
+    loss = criterion(model(x), y)
+    loss.backward()
+```
